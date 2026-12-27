@@ -1,0 +1,42 @@
+[Unit]
+Description=Dakiya mail
+Documentation=file:///usr/share/dakiya/README
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dakiya
+Group=dakiya
+WorkingDirectory=/var/lib/dakiya
+EnvironmentFile=/etc/dakiya/dakiya.env
+# Where "Back up now" is asked for: dakiya-backup-asked.path sees it, as the server itself may not read or write backups.
+Environment=BACKUP_REQUEST_FILE=/var/lib/dakiya/backup/asked
+ExecStart=/usr/lib/dakiya/node/bin/node /usr/lib/dakiya/server/server.js
+Restart=on-failure
+RestartSec=5
+
+# It needs the network, its own code and its own folder for mail files being imported and the search index; nothing else on this machine.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dakiya
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

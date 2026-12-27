@@ -1,0 +1,145 @@
+#!/bin/sh
+# Keeps a second copy of Dakiya's backups somewhere other than this machine. Done here, as root, and not on a web page:
+# whoever sets it up can read everything in the backup, everyone's mail passwords included.
+#
+#   dakiya-backup-copy                                          how it stands
+#   dakiya-backup-copy --fetch "ssh-ed25519 AAAA..."            lets another machine fetch them with that SSH key, and nothing else
+#   dakiya-backup-copy --s3 https://HOST/BUCKET[/FOLDER] [--region REGION]     sends them to S3 storage (Amazon, Backblaze, Wasabi, MinIO...)
+#   dakiya-backup-copy --sftp USER@HOST:/FOLDER [--port PORT]   sends them to another server over SSH
+#   dakiya-backup-copy --test                                   makes a backup and sends it now
+#   dakiya-backup-copy --off                                    stops sending
+#
+# What is sent is encrypted first. The recovery key that opens it is shown once: keep it away from this machine.
+# With --s3 the access key is asked for, or taken from S3_KEY_ID and S3_SECRET. Nothing sent is ever deleted there.
+set -eu
+umask 077
+CONF=/etc/dakiya/backup-copy.conf
+ENV_FILE=/etc/dakiya/dakiya.env
+say() { echo "dakiya: $*"; }
+die() { echo "dakiya-backup-copy: $*" >&2; exit 1; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+
+mode=""; to=""; region="us-east-1"; port=22
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    --fetch | --s3 | --sftp) [ -z "$mode" ] && [ $# -ge 2 ] || die "see --help"; mode="${1#--}"; to="$2"; shift ;;
+    --region | --port) [ $# -ge 2 ] || die "$1 needs a value"; case "$1" in --region) region="$2" ;; *) port="$2" ;; esac; shift ;;
+    --test | --off) [ -z "$mode" ] || die "see --help"; mode="${1#--}" ;;
+    *) die "unknown option $1" ;;
+  esac
+  shift
+done
+[ "$(id -u)" = 0 ] || die "run it as root (sudo dakiya-backup-copy)"
+[ -f "$ENV_FILE" ] || die "$ENV_FILE is missing: run dakiya-setup first"
+database() { psql -XqtA -d "$(sed -n 's/^DATABASE_URL=//p' "$ENV_FILE" | tail -n 1)" "$@"; }
+get() { sed -n "s/^$1=//p" "$CONF" 2> /dev/null | tail -n 1; }
+need() {
+  for package in "$@"; do
+    dpkg -s "$package" > /dev/null 2>&1 && continue
+    say "installing $package"
+    { DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1; export DEBIAN_FRONTEND NEEDRESTART_SUSPEND; apt-get update -q && apt-get install -y -q "$package"; } > /dev/null 2>&1 || die "$package could not be installed"
+  done
+}
+plain() { printf %s "$1" | LC_ALL=C grep -Eqx "$2" && [ "$(printf %s "$1" | wc -l)" = 0 ]; }
+
+# Tried before it is kept: a copy set up wrong would be found out on the day it is needed.
+try() {
+  old=""; [ ! -f "$CONF" ] || { old="$(mktemp /etc/dakiya/.copy.XXXXXX)"; cat "$CONF" > "$old"; }
+  mv "$1" "$CONF"
+  say "making a backup and sending it"
+  /usr/lib/dakiya/backup/dakiya-backup.sh || true
+  if [ "$(database -c "SELECT value ->> 'ok' FROM settings WHERE key = 'backup_copy'")" = true ]; then rm -f "$old"; return 0; fi
+  if [ -n "$old" ]; then mv "$old" "$CONF"; else rm -f "$CONF"; fi
+  database -c "DELETE FROM settings WHERE key = 'backup_copy'" > /dev/null
+  die "nothing was changed: it did not work (above)"
+}
+recipient=""
+recovery=""
+key_for_copies() {
+  recipient="$(get RECIPIENT)"
+  [ -n "$recipient" ] && return 0
+  recovery="$(age-keygen 2> /dev/null | grep '^AGE-SECRET-KEY-')"
+  recipient="$(printf '%s\n' "$recovery" | age-keygen -y)"
+}
+done_with_it() {
+  say "every backup is now sent to $1 as well"
+  [ -n "$recovery" ] || return 0
+  echo
+  echo "  RECOVERY KEY, shown this once. Without it the copies there cannot be opened, by anyone:"
+  echo
+  echo "    $recovery"
+  echo
+  echo "  Keep it in a password manager or on paper, not on this machine. To put such a copy back:"
+  echo "    sudo dakiya-restore --key FILE-WITH-THE-KEY dakiya-DATE.tar.age"
+}
+
+case "$mode" in
+  '')
+    if [ -f "$CONF" ]; then say "backups are sent to $(get PLACE)"; database -c "SELECT 'dakiya: last worked ' || coalesce(value ->> 'at', 'never') || coalesce('; the last try failed: ' || (value ->> 'error'), '') FROM settings WHERE key = 'backup_copy'"; else say "backups are not sent anywhere"; fi
+    if grep -qs 'backup/fetched.sh' /root/.ssh/authorized_keys; then say "another machine may fetch them; last fetched: $(database -c "SELECT coalesce((SELECT value ->> 'at' FROM settings WHERE key = 'backup_fetched'), 'not yet')")"; fi
+    ;;
+  fetch)
+    plain "$to" '(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+( [A-Za-z0-9@._ -]*)?' || die "that is not a public SSH key, such as: ssh-ed25519 AAAA..."
+    # rrsync, which holds the key to reading that folder, is written in Python.
+    need rsync python3
+    install -d -m 700 /root/.ssh
+    touch /root/.ssh/authorized_keys
+    material="$(printf %s "$to" | cut -d' ' -f2)"
+    # The same key allowed more than this would make the limit pointless.
+    ! grep -F "$material" /root/.ssh/authorized_keys | grep -vq 'backup/fetched.sh' || die "that key can already sign in here in other ways: make one only for this (ssh-keygen -t ed25519)"
+    grep -Fq "$material" /root/.ssh/authorized_keys || {
+      [ -z "$(tail -c 1 /root/.ssh/authorized_keys)" ] || echo >> /root/.ssh/authorized_keys
+      echo "command=\"/usr/lib/dakiya/backup/fetched.sh\",restrict $to" >> /root/.ssh/authorized_keys
+    }
+    say "that key can now read the backups, and nothing else. On the other machine, every night after the backup:"
+    echo "    rsync -rt --chmod=D700,F600 -e 'ssh -i KEY -o IdentitiesOnly=yes' root@THIS-MACHINE:/ /var/backups/dakiya-copy/"
+    say "they are not encrypted for this: whoever can read them there can read everyone's mail passwords"
+    ;;
+  s3)
+    plain "$to" 'https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/?' || die "say it as https://HOST/BUCKET or https://HOST/BUCKET/FOLDER"
+    case "$to" in https://*) ;; *) [ "${S3_ALLOW_HTTP:-}" = 1 ] || die "only over https" ;; esac
+    plain "$region" '[a-z0-9-]+' || die "\"$region\" is not a region"
+    id="${S3_KEY_ID:-}"; secret="${S3_SECRET:-}"
+    if [ -z "$id" ]; then printf 'Access key ID: '; read -r id; fi
+    if [ -z "$secret" ]; then printf 'Secret access key (not shown): '; stty -echo 2> /dev/null || true; read -r secret; stty echo 2> /dev/null || true; echo; fi
+    plain "$id" '[A-Za-z0-9._-]+' && plain "$secret" '[A-Za-z0-9/+=._-]+' || die "those are not an access key and its secret"
+    need age curl
+    key_for_copies
+    next="$(mktemp /etc/dakiya/.copy.XXXXXX)"
+    printf 'KIND=s3\nPLACE=%s\nURL=%s\nREGION=%s\nKEY_ID=%s\nSECRET=%s\nRECIPIENT=%s\n' "${to#*://}" "$to" "$region" "$id" "$secret" "$recipient" > "$next"
+    try "$next"
+    done_with_it "$to"
+    ;;
+  sftp)
+    plain "$to" '[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:/[A-Za-z0-9._/-]*' || die "say it as USER@HOST:/FOLDER"
+    plain "$port" '[0-9]{1,5}' || die "\"$port\" is not a port"
+    need age openssh-client
+    key_for_copies
+    host="${to%%:*}"; folder="${to#*:}"; folder="${folder%/}"
+    [ -f /etc/dakiya/backup-copy.key ] || ssh-keygen -q -t ed25519 -N '' -C 'Dakiya backups' -f /etc/dakiya/backup-copy.key
+    ssh-keyscan -T 10 -p "$port" "${host#*@}" 2> /dev/null > /etc/dakiya/backup-copy.hosts.next || true
+    [ -s /etc/dakiya/backup-copy.hosts.next ] || { rm -f /etc/dakiya/backup-copy.hosts.next; die "${host#*@} does not answer on port $port"; }
+    say "that server shows these keys; check one against it (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub there):"
+    ssh-keygen -lf /etc/dakiya/backup-copy.hosts.next | sed 's/^/    /'
+    say "and it must let this key in for ${host%%@*} (its ~/.ssh/authorized_keys):"
+    echo "    $(cat /etc/dakiya/backup-copy.key.pub)"
+    if [ -t 0 ]; then printf 'Is the key right, and this one added there? [y/N] '; read -r answer; case "$answer" in y | Y | yes) ;; *) rm -f /etc/dakiya/backup-copy.hosts.next; echo "Nothing was changed."; exit 0 ;; esac
+    elif [ "${SFTP_TRUST_HOST:-}" != 1 ]; then rm -f /etc/dakiya/backup-copy.hosts.next; die "run it in a terminal, to answer whether that is the right server"; fi
+    mv /etc/dakiya/backup-copy.hosts.next /etc/dakiya/backup-copy.hosts
+    next="$(mktemp /etc/dakiya/.copy.XXXXXX)"
+    printf 'KIND=sftp\nPLACE=%s\nHOST=%s\nPORT=%s\nFOLDER=%s\nRECIPIENT=%s\n' "$to" "$host" "$port" "$folder" "$recipient" > "$next"
+    try "$next"
+    done_with_it "$to"
+    ;;
+  test)
+    [ -f "$CONF" ] || die "no copy is set up: see --help"
+    /usr/lib/dakiya/backup/dakiya-backup.sh
+    [ "$(database -c "SELECT value ->> 'ok' FROM settings WHERE key = 'backup_copy'")" = true ] || exit 1
+    ;;
+  off)
+    rm -f "$CONF" /etc/dakiya/backup-copy.key /etc/dakiya/backup-copy.key.pub /etc/dakiya/backup-copy.hosts
+    database -c "DELETE FROM settings WHERE key = 'backup_copy'" > /dev/null
+    say "backups are no longer sent; what is there already was left"
+    ;;
+esac

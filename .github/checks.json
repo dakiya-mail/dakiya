@@ -1,0 +1,94 @@
+{
+  "about": "The checks run on GitHub, one job each. A test belongs to the check with the longest entry its name starts with ('group > title'; the server's outer group 'gateway' is left out); one that no entry names runs in the check marked 'rest'. 'needs' is what its job installs first: a browser (with the web app built), an LDAP server (ldap), PostgreSQL's own tools (postgres), or the phone app's repository beside this one (android). See .github/CHECKS.md.",
+  "apps": { "server": { "label": "Server", "dir": "apps/gateway" }, "web": { "label": "Web app", "dir": "apps/web" } },
+  "server": [
+    { "id": "general", "name": "General: health, limits, privacy between users", "rest": true, "tests": [
+      "reports health", "says which web app it serves", "refuses changes asked for by another site", "requires a session for", "keeps what broke inside the server", "sends headers that keep the app",
+      "keeps one user's accounts and mail invisible", "clears sign-ins, links and challenges", "ends an open event stream", "config", "crypto", "this machine's own addresses", "counting visitors",
+      "mail made to stop the server", "mail made to be slow", "fetching from servers a person names", "administration > lets no one read or change another person's drafts",
+      "contacts, calendar and import > holds what one person can make to a limit", "contacts, calendar and import > lets requests sent at once" ] },
+    { "id": "sign-in", "name": "Sign-in: passwords, two-step, passkeys", "tests": [
+      "signs up, signs in and out", "rejects duplicate sign-ups", "two-step codes",
+      "administration > makes a new user replace the password", "administration > sends a link to choose a new password", "administration > stops a link to choose a new password",
+      "administration > holds an administrator and a mail user signed in together", "administration > starts a fresh installation closed", "administration > makes the first administrator with the password",
+      "administration > asks for a code as well", "administration > shows a user their own sign-ins", "administration > holds a signed-in password re-entry", "administration > limits sign-in attempts", "administration > holds guesses for a name",
+      "administration > asks for the password again", "administration > takes each two-step code once", "administration > remembers a browser", "administration > signs in with a passkey",
+      "administration > requires two-step sign-in", "administration > opens and closes sign-up" ] },
+    { "id": "ldap", "name": "Directory (LDAP)", "needs": "ldap", "tests": [
+      "administration > refuses directory settings", "administration > signs people in with the organisation's directory", "the directory's pictures" ] },
+    { "id": "google", "name": "Google: sign-in, Gmail, contacts, calendar", "tests": [
+      "Gmail by signing in with Google", "contacts kept in step elsewhere > signs in to Dakiya with a linked Google", "contacts kept in step elsewhere > keeps Google's contacts",
+      "contacts kept in step elsewhere > says how signing in with Google went", "calendars kept in step elsewhere > keeps Google's calendar" ] },
+    { "id": "microsoft", "name": "Microsoft: sign-in, Outlook, contacts, calendar", "tests": [
+      "Microsoft sign-in", "Microsoft mailboxes' calendars", "Microsoft's", "calendars kept in step elsewhere > keeps Microsoft's calendars", "follows a reminder to the Message-ID Microsoft gave",
+      "administration > keeps a team mailbox's conversation and who sent it when Microsoft" ] },
+    { "id": "yahoo", "name": "Yahoo: sign-in for mail", "tests": ["Yahoo sign-in for mail"] },
+    { "id": "accounts", "name": "Mail accounts and syncing", "tests": [
+      "adds an account and syncs", "picks up new mail", "asks for a new password when the mail server", "keeps mail that has NUL", "will not connect to a mail server", "refuses an account whose password",
+      "refuses a duplicate address", "refuses unencrypted connections", "records why a sync failed", "pulls new mail in", "loads older mail on request", "goes on loading older mail", "keeps a picture for an account",
+      "says how much of an account's space", "changes an account's name", "main account", "discover", "mail server addresses", "a mail server refusing a sign-in", "uidSets", "messages kept after fetching" ] },
+    { "id": "reading", "name": "Reading mail", "tests": [
+      "reading and sending", "hands over the original message", "lists a message in two folders once", "fetches pictures in mail only", "sorts the inbox into sections", "pages through a list",
+      "preview", "pictures in a message", "message origin", "importance", "spam scores", "inbox sections", "unsubscribing", "attachment text", "text from outside that is written wrongly" ] },
+    { "id": "writing", "name": "Writing and sending", "tests": [
+      "writing", "sending addresses", "recipient suggestions", "templates", "reminds the writer when", "pictures carried in the text", "mentions with @",
+      "conversations and snooze > offers the people written to most" ] },
+    { "id": "drafts", "name": "Drafts, undo send, send later", "tests": ["drafts"] },
+    { "id": "conversations", "name": "Conversations, snooze, VIPs", "tests": ["conversations and snooze", "what ties a message to its conversation"] },
+    { "id": "folders", "name": "Folders and tags", "tests": [
+      "folders and bulk actions", "folder colours", "folder names", "tags", "counts a folder moved into Trash", "empties Trash for good" ] },
+    { "id": "search", "name": "Search", "tests": [
+      "search", "searches one folder", "searches subjects", "finds words anywhere", "finds encrypted mail by its words", "encrypts a search index" ] },
+    { "id": "rules", "name": "Rules", "tests": ["rules", "rule matching", "rule snoozes"] },
+    { "id": "auto-replies", "name": "Automatic replies", "tests": ["automatic replies"] },
+    { "id": "senders", "name": "Senders: blocked, safe, pictures", "tests": [
+      "blocked and safe senders", "sender lists", "cautions about a sender", "shows a sender's BIMI logo", "shows a verified sender's website icon", "tries sender pictures", "sender logos (BIMI)", "senders' website icons" ] },
+    { "id": "smime", "name": "S/MIME", "needs": "browser", "tests": [
+      "signs and encrypts with S/MIME", "keeps an S/MIME key", "asks S/MIME certificates' authorities" ] },
+    { "id": "contacts", "name": "Contacts", "tests": [
+      "contacts kept in step elsewhere", "where new contacts go", "contacts, calendar and import > keeps an address book", "contacts, calendar and import > keeps a contact's details",
+      "contacts, calendar and import > labels addresses", "administration > shows each detail of a shared contact", "administration > shares an address book" ] },
+    { "id": "calendar", "name": "Calendar", "tests": [
+      "contacts, calendar and import", "calendars kept in step elsewhere", "calendars from a link", "calendar links and contact cards", "calendar files", "invitations", "event times in a time zone", "time zones in calendar files",
+      "administration > shares the organisation's calendars", "administration > lets no one read or change another person's calendars" ] },
+    { "id": "dav", "name": "CalDAV and CardDAV", "tests": [
+      "contacts, calendar and import > serves calendars and contacts over CalDAV", "contacts, calendar and import > over CalDAV and CardDAV", "administration > over CalDAV and CardDAV",
+      "contacts kept in step elsewhere > keeps an address book over CardDAV", "contacts kept in step elsewhere > over CardDAV",
+      "calendars kept in step elsewhere > keeps the calendars of a CalDAV", "calendars kept in step elsewhere > over CalDAV", "address books and calendars over CardDAV", "changes written back lose nothing" ] },
+    { "id": "import", "name": "Importing mail", "tests": [
+      "contacts, calendar and import > copies an account's mail", "contacts, calendar and import > imports the mail in an uploaded mbox", "mail files" ] },
+    { "id": "notifications", "name": "Notifications", "tests": [
+      "push notifications and serving the app", "push endpoints", "quiet hours", "announces unread mail", "contacts, calendar and import > sends calendar reminders by email" ] },
+    { "id": "shared", "name": "Shared mailboxes", "needs": "browser", "tests": [
+      "administration > gives a user the organisation's mailbox", "administration > keeps the conversations of an organisation mailbox", "administration > holds a reply back", "administration > shows who else has a team",
+      "administration > says who sent a reply", "administration > shows a reply being written", "administration > keeps read and unread", "administration > keeps a team conversation together",
+      "administration > holds together through a whole day", "administration > works a team conversation in the browser", "administration > lets only one of two replies", "administration > lets tags be made and put on",
+      "administration > shares one mailbox", "administration > lets no one change a shared mailbox", "administration > gives a mailbox and a calendar to a group" ] },
+    { "id": "administration", "name": "Administration: users, groups, roles, audit log", "tests": ["administration", "the audit log"] },
+    { "id": "backups", "name": "Backups", "needs": "postgres", "tests": ["backups"] },
+    { "id": "mailcow", "name": "mailcow", "tests": ["mailcow"] },
+    { "id": "ai", "name": "AI help: ChatGPT, Claude, Gemini, Ollama", "tests": ["AI help", "AI subjects", "the AI services", "questions to the inbox"] },
+    { "id": "mcp", "name": "AI agents (MCP)", "tests": ["agents over MCP"] },
+    { "id": "languages", "name": "Languages of the server", "tests": ["the server in the reader's language", "the server's words in a person's language"] },
+    { "id": "contract", "name": "Server and web app agree", "tests": ["the routes the apps call"] },
+    { "id": "phone", "name": "Works with the phone app", "needs": "android", "tests": [
+      "the phone's copies of the server's JSON", "the routes the apps call > are all answered by the gateway, those of the phone app too", "the routes the apps call > cover every route" ] },
+    { "id": "browser", "name": "Every page in a browser, and accessibility", "needs": "browser", "tests": [
+      "every page in the browser", "mentions someone with @ while writing", "marks mail that mentions the reader" ] }
+  ],
+  "web": [
+    { "id": "general", "name": "General", "rest": true, "tests": ["permissions", "roles that run Dakiya", "noticing an update"] },
+    { "id": "reading", "name": "Reading mail", "tests": [
+      "sanitizeEmailHtml", "emailDocument", "conversations and snooze", "deceptive links", "links in plain text", "pictures through Dakiya", "bundles by sender", "tracking codes in links", "sender pictures", "cleanPreview",
+      "backings for pictures", "pictures as they are kept", "asking before blocking" ] },
+    { "id": "writing", "name": "Writing mail", "tests": [
+      "parseRecipients", "drafts", "formatted drafts", "recipient suggestions", "htmlForSending", "template fields", "copies and attachments while writing", "times typed in words" ] },
+    { "id": "folders", "name": "Folders, search and rules", "tests": ["folders", "search fields", "recent searches", "rules from searches"] },
+    { "id": "calendar", "name": "Calendar", "tests": ["calendar", "repeating events", "event reminders", "dates and times"] },
+    { "id": "ai", "name": "AI help", "tests": ["the subject sparkle", "rewriting the message", "Help me write", "Compose", "AI help", "sorting with AI", "Administration › Integrations › each AI service"] },
+    { "id": "shared", "name": "Shared mailboxes", "tests": ["a team ", "a reply in a team conversation"] },
+    { "id": "smime", "name": "S/MIME", "tests": ["S/MIME in the browser"] },
+    { "id": "settings", "name": "Settings, notices and offline", "tests": ["Settings", "new mail notices", "mail offline", "describeDevice", "colours for the picker", "colour names", "storageText"] },
+    { "id": "languages", "name": "Languages: French, Hindi, Punjabi", "tests": ["the French catalogue", "the Hindi catalogue", "the Punjabi catalogue", "serverText in French", "a reason that ends", "a refused password", "the reader's language"] }
+  ]
+}

@@ -1,0 +1,128 @@
+#!/bin/sh
+# Puts a backup back: on this machine, or on a new one after installing Dakiya there.
+#
+#   dakiya-restore FOLDER            the newest dakiya-*.dump in FOLDER, with the dakiya.env beside it
+#   dakiya-restore FILE.dump         that one, with the dakiya.env beside it
+#   dakiya-restore --key KEYFILE FILE.tar.age    one sent elsewhere by dakiya-backup-copy, with the recovery key it showed
+#   dakiya-restore --yes FOLDER      without asking first
+#
+# Everything in Dakiya here now is replaced; a copy of it is kept first. The encryption key and services' settings
+# come from the backup. What belongs to this machine stays: its database password, folders, ports and web address.
+# Files sent as links and the search index are not in a backup; the index is built again by itself.
+set -eu
+
+ENV_FILE=/etc/dakiya/dakiya.env
+BACKUPS=/var/backups/dakiya
+say() { echo "dakiya: $*"; }
+die() { echo "dakiya-restore: $*" >&2; exit 1; }
+
+yes=0; from=""; key=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --yes) yes=1 ;;
+    --key) [ $# -ge 2 ] || die "--key needs the file the recovery key is in"; key="$2"; shift ;;
+    -*) die "unknown option $1" ;;
+    *) [ -z "$from" ] || die "one backup only"; from="$1" ;;
+  esac
+  shift
+done
+[ -n "$from" ] || die "say which backup, such as: dakiya-restore $BACKUPS"
+[ "$(id -u)" = 0 ] || die "run it as root (sudo dakiya-restore $from)"
+# After several starts in a row systemd refuses the next one, unless told to forget them.
+start() { systemctl reset-failed dakiya 2> /dev/null || true; systemctl start dakiya; }
+
+work="$(mktemp -d)"
+stopped=0
+finish() {
+  code=$?
+  rm -rf "$work"
+  if [ "$code" != 0 ] && [ "$stopped" = 1 ]; then
+    start || true
+    echo "dakiya-restore: nothing was changed; Dakiya was started again as it was" >&2
+  fi
+}
+trap finish EXIT
+trap 'exit 1' INT TERM
+
+case "$from" in
+  *.age)
+    [ -r "$from" ] || die "$from cannot be read"
+    [ -r "$key" ] || die "this one is encrypted: add --key and a file with the recovery key"
+    command -v age > /dev/null || die "install age first: sudo apt install age"
+    mkdir "$work/opened"
+    { age -d -i "$key" "$from" > "$work/opened.tar" && tar -C "$work/opened" --no-same-owner -xf "$work/opened.tar"; } || die "it cannot be opened with that key (above)"
+    rm -f "$work/opened.tar"
+    from="$work/opened"
+    ;;
+esac
+if [ -d "$from" ]; then
+  dump="$(ls "$from"/dakiya-*.dump 2> /dev/null | sort | tail -n 1)"
+  [ -n "$dump" ] || die "there is no dakiya-*.dump in $from"
+else
+  dump="$from"
+fi
+[ -r "$dump" ] || die "$dump cannot be read"
+old_env="$(dirname "$dump")/dakiya.env"
+[ -r "$old_env" ] || die "dakiya.env is not beside $dump: it holds the encryption key, without which mail passwords cannot be read"
+grep -q '^DAKIYA_SECRET_KEY=.' "$old_env" || die "$old_env has no DAKIYA_SECRET_KEY"
+value() { sed -n "s/^$1=//p" "$2" | tail -n 1; }
+url="$(value DATABASE_URL "$ENV_FILE" 2> /dev/null || true)"
+[ -n "$url" ] || die "Dakiya has no database here yet: run dakiya-setup first"
+
+
+# Written out in full first, so a damaged backup, or one this PostgreSQL cannot read, is found before anything is touched.
+echo 'DROP OWNED BY CURRENT_USER CASCADE;' > "$work/restore.sql"
+pg_restore --no-owner --no-privileges -f - "$dump" >> "$work/restore.sql" ||
+  die "the backup cannot be read here (above). If it was made by a newer PostgreSQL, install that version or a later one: this is $(pg_restore --version)"
+
+if [ "$yes" = 0 ]; then
+  [ -t 0 ] || die "add --yes to go ahead without being asked"
+  printf 'Replace everything in Dakiya on this machine with %s? [y/N] ' "$dump"
+  read -r answer
+  case "$answer" in y | Y | yes) ;; *) echo "Nothing was changed."; exit 0 ;; esac
+fi
+
+systemctl stop dakiya
+stopped=1
+kept="$BACKUPS/before-restore-$(date +%Y-%m-%d-%H%M%S)"
+BACKUP_DIR="$kept" ENV_FILE="$ENV_FILE" /usr/lib/dakiya/backup/dakiya-backup.sh > /dev/null || die "what is here now could not be copied first"
+say "kept a copy of what was here in $kept"
+
+# This machine's own settings, then everything else as the backup has it.
+own='DATABASE_URL|HOST|PORT|WEB_DIST|IMPORT_DIR|SEARCH_INDEX|LINK_FILES_DIR|PUBLIC_URL|COOKIE_SECURE|TRUST_PROXY|NODE_ENV'
+next="$(mktemp "$ENV_FILE.XXXXXX")"
+grep -E "^($own)=" "$ENV_FILE" > "$work/own" || true
+{
+  echo "# Dakiya's settings, put back from a backup on $(date +%Y-%m-%d). After a change: systemctl restart dakiya"
+  echo "# DAKIYA_SECRET_KEY encrypts the mail passwords Dakiya stores: keep a copy somewhere safe."
+  cat "$work/own"
+  grep -E '^[A-Z][A-Z0-9_]*=' "$old_env" | grep -vE "^($own|INITIAL_ADMIN_PASSWORD)=" || true
+} > "$next"
+chown root:dakiya "$next"
+chmod 640 "$next"
+
+# In one go: either all of it is put back, or the database stays as it was.
+if ! psql -X -q -1 -v ON_ERROR_STOP=1 -d "$url" -f "$work/restore.sql" > /dev/null 2> "$work/errors"; then
+  rm -f "$next"
+  tail -n 5 "$work/errors" >&2
+  die "the database did not take the backup (above)"
+fi
+if [ "$(value DAKIYA_SECRET_KEY "$ENV_FILE")" != "$(value DAKIYA_SECRET_KEY "$next")" ]; then
+  # Made with the other key, so of no use now.
+  index="$(value SEARCH_INDEX "$ENV_FILE")"
+  [ -z "$index" ] || rm -f "$index" "$index-wal" "$index-shm"
+fi
+mv "$next" "$ENV_FILE"
+stopped=0
+
+start || true
+port="$(value PORT "$ENV_FILE")"
+tries=0
+until curl -fs --max-time 5 "http://127.0.0.1:${port:-4100}/api/health" > /dev/null 2>&1; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 60 ] || die "the backup is back, but Dakiya does not answer. See: journalctl -u dakiya -n 50. What was here before: dakiya-restore $kept"
+  sleep 1
+done
+say "the backup is back, and Dakiya is running. Everyone signs in as they did when it was made."
+grep -q '^PUBLIC_URL=' "$ENV_FILE" || say "this machine has no web address of its own yet: sudo dakiya-public mail.example.com"

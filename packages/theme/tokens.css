@@ -1,0 +1,400 @@
+/*
+ * Dakiya theme tokens. Every colour in the UI reads from these; components
+ * never use literal colours. A theme is one block that redefines the set.
+ * Per-account colours are user data and live in @dakiya/shared, not here.
+ */
+:root {
+  /* Geist has no Devanagari or Gurmukhi: in Hindi and Punjabi those letters come from Noto, loaded with the language. */
+  --dk-font-sans: 'Geist Variable', 'Noto Sans Devanagari Variable', 'Noto Sans Gurmukhi Variable', system-ui, sans-serif;
+}
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --dk-accent: #8f8df5;
+  --dk-accent-text: var(--dk-accent);
+
+  --dk-bg: #0b0b0c;
+  --dk-panel: #131314;
+  --dk-panel-2: #18181a;
+  --dk-hover: #1a1a1c;
+  --dk-selected: #212124;
+
+  --dk-line: #212123;
+  --dk-line-strong: #2e2e32;
+
+  --dk-text: #ededee;
+  --dk-text-2: #b6b6ba;
+  --dk-text-3: #8b8b91;
+  /* Behind pictures with see-through parts whose artwork would vanish on this theme: near-black on dark gets a soft
+     light backing; near-white needs none here. */
+  --dk-behind-dark-art: #e4e4e1;
+  --dk-behind-light-art: transparent;
+
+  --dk-primary-bg: #ededee;
+  --dk-primary-fg: #0b0b0c;
+
+  /* Marks on a message: flagged by the reader, and marked important by its sender. */
+  --dk-flag: #f0a35e;
+  --dk-important: #f0716a;
+
+  /* HTML mail is written for a light page, so it is shown on "paper" in every theme. */
+  --dk-paper: #ffffff;
+  --dk-paper-text: #1c1c1e;
+
+  --dk-scrim: rgb(0 0 0 / 0.6);
+  --dk-shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.05), 0 24px 64px rgb(0 0 0 / 0.6);
+  /* A menu: lifted a little off the page, not floated as a dialog is. */
+  --dk-shadow-menu: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --dk-accent: #8f8df5;
+  --dk-accent-text: color-mix(in srgb, var(--dk-accent) 62%, #000);
+
+  --dk-bg: #f2f2f0;
+  --dk-panel: #ffffff;
+  --dk-panel-2: #ffffff;
+  --dk-hover: #f1f1ef;
+  --dk-selected: #eaeae8;
+
+  --dk-line: #e8e8e5;
+  --dk-line-strong: #d5d5d1;
+
+  --dk-text: #161617;
+  --dk-text-2: #48484d;
+  --dk-text-3: #6c6c73;
+  --dk-behind-dark-art: transparent;
+  --dk-behind-light-art: #2c2c30;
+
+  --dk-primary-bg: #161617;
+  --dk-primary-fg: #ffffff;
+
+  --dk-flag: #c2660f;
+  --dk-important: #c9372c;
+
+  /* HTML mail is written for a light page, so it is shown on "paper" in every theme. */
+  --dk-paper: #ffffff;
+  --dk-paper-text: #1c1c1e;
+
+  --dk-scrim: rgb(22 22 23 / 0.32);
+  --dk-shadow-pop: 0 0 0 1px rgb(22 22 23 / 0.06), 0 24px 64px rgb(22 22 23 / 0.16);
+  --dk-shadow-menu: 0 8px 24px rgb(22 22 23 / 0.12);
+}
+
+/*
+ * Variations chosen in Settings. Each is a small block laid over a base theme,
+ * selected by an attribute on <html>. Colours are written as #rrggbb throughout.
+ */
+
+/* Dark styles. "Graphite" is the base dark theme above. */
+[data-theme='dark'][data-dark='black'] {
+  --dk-bg: #000000;
+  --dk-panel: #0a0a0b;
+  --dk-panel-2: #121214;
+  --dk-hover: #141416;
+  --dk-selected: #1d1d20;
+  --dk-line: #1b1b1e;
+  --dk-line-strong: #2a2a2e;
+}
+
+[data-theme='dark'][data-dark='midnight'] {
+  --dk-bg: #090c13;
+  --dk-panel: #10141d;
+  --dk-panel-2: #151a25;
+  --dk-hover: #171d29;
+  --dk-selected: #1f2636;
+  --dk-line: #1c2231;
+  --dk-line-strong: #2b3346;
+  --dk-text: #e8ebf2;
+  --dk-text-2: #b0b8c8;
+  --dk-text-3: #8591a6;
+  --dk-primary-bg: #e8ebf2;
+  --dk-primary-fg: #090c13;
+}
+
+[data-theme='dark'][data-dark='slate'] {
+  --dk-bg: #0c0e11;
+  --dk-panel: #13161a;
+  --dk-panel-2: #191d22;
+  --dk-hover: #1a1e24;
+  --dk-selected: #222730;
+  --dk-line: #20242b;
+  --dk-line-strong: #2f353f;
+  --dk-text: #e9ecef;
+  --dk-text-2: #b1b8c1;
+  --dk-text-3: #86909c;
+  --dk-primary-bg: #e9ecef;
+  --dk-primary-fg: #0c0e11;
+}
+
+[data-theme='dark'][data-dark='forest'] {
+  --dk-bg: #0a0e0c;
+  --dk-panel: #111714;
+  --dk-panel-2: #161d19;
+  --dk-hover: #18201b;
+  --dk-selected: #1f2a24;
+  --dk-line: #1c2520;
+  --dk-line-strong: #2b382f;
+  --dk-text: #e8eeea;
+  --dk-text-2: #b0bcb4;
+  --dk-text-3: #84948a;
+  --dk-primary-bg: #e8eeea;
+  --dk-primary-fg: #0a0e0c;
+}
+
+[data-theme='dark'][data-dark='plum'] {
+  --dk-bg: #0e0b12;
+  --dk-panel: #16121c;
+  --dk-panel-2: #1c1724;
+  --dk-hover: #1e1927;
+  --dk-selected: #272033;
+  --dk-line: #221c2d;
+  --dk-line-strong: #332a43;
+  --dk-text: #ece8f2;
+  --dk-text-2: #b9b1c6;
+  --dk-text-3: #8f869f;
+  --dk-primary-bg: #ece8f2;
+  --dk-primary-fg: #0e0b12;
+}
+
+[data-theme='dark'][data-dark='mocha'] {
+  --dk-bg: #100d0b;
+  --dk-panel: #191512;
+  --dk-panel-2: #1f1a17;
+  --dk-hover: #221d19;
+  --dk-selected: #2c2520;
+  --dk-line: #26201c;
+  --dk-line-strong: #3a312b;
+  --dk-text: #f0ebe6;
+  --dk-text-2: #c2b8ae;
+  --dk-text-3: #988c80;
+  --dk-primary-bg: #f0ebe6;
+  --dk-primary-fg: #100d0b;
+}
+
+[data-theme='dark'][data-dark='carbon'] {
+  --dk-bg: #111111;
+  --dk-panel: #191919;
+  --dk-panel-2: #1f1f1f;
+  --dk-hover: #212121;
+  --dk-selected: #2b2b2b;
+  --dk-line: #262626;
+  --dk-line-strong: #383838;
+  --dk-text: #eeeeee;
+  --dk-text-2: #b8b8b8;
+  --dk-text-3: #8e8e8e;
+  --dk-primary-bg: #eeeeee;
+  --dk-primary-fg: #111111;
+}
+
+[data-theme='dark'][data-dark='nord'] {
+  --dk-bg: #1b1f27;
+  --dk-panel: #232833;
+  --dk-panel-2: #2a303c;
+  --dk-hover: #2c3340;
+  --dk-selected: #353d4c;
+  --dk-line: #303746;
+  --dk-line-strong: #414a5c;
+  --dk-text: #e5e9f0;
+  --dk-text-2: #b4bccb;
+  --dk-text-3: #8c96a8;
+  --dk-primary-bg: #e5e9f0;
+  --dk-primary-fg: #1b1f27;
+}
+
+[data-theme='dark'][data-dark='ocean'] {
+  --dk-bg: #071012;
+  --dk-panel: #0d181b;
+  --dk-panel-2: #122023;
+  --dk-hover: #142427;
+  --dk-selected: #1b2f33;
+  --dk-line: #17282c;
+  --dk-line-strong: #253d42;
+  --dk-text: #e6f0f1;
+  --dk-text-2: #aabfc2;
+  --dk-text-3: #7f979b;
+  --dk-primary-bg: #e6f0f1;
+  --dk-primary-fg: #071012;
+}
+
+[data-theme='dark'][data-dark='dusk'] {
+  --dk-bg: #0c0c16;
+  --dk-panel: #131322;
+  --dk-panel-2: #19192b;
+  --dk-hover: #1b1b2f;
+  --dk-selected: #24243d;
+  --dk-line: #1f1f35;
+  --dk-line-strong: #30304f;
+  --dk-text: #e9e9f5;
+  --dk-text-2: #b3b3cb;
+  --dk-text-3: #8787a4;
+  --dk-primary-bg: #e9e9f5;
+  --dk-primary-fg: #0c0c16;
+}
+
+[data-theme='dark'][data-dark='ember'] {
+  --dk-bg: #120b0a;
+  --dk-panel: #1b1211;
+  --dk-panel-2: #221716;
+  --dk-hover: #251918;
+  --dk-selected: #30211f;
+  --dk-line: #2a1c1a;
+  --dk-line-strong: #402b28;
+  --dk-text: #f2e9e7;
+  --dk-text-2: #c6b4b0;
+  --dk-text-3: #9c8782;
+  --dk-primary-bg: #f2e9e7;
+  --dk-primary-fg: #120b0a;
+}
+
+/* Light styles. "Paper" is the base light theme above. */
+[data-theme='light'][data-light='cool'] {
+  --dk-bg: #f1f3f6;
+  --dk-panel: #ffffff;
+  --dk-panel-2: #ffffff;
+  --dk-hover: #eff1f5;
+  --dk-selected: #e4e8ef;
+  --dk-line: #e2e6ec;
+  --dk-line-strong: #cdd3dc;
+  --dk-text: #14161a;
+  --dk-text-2: #434955;
+  --dk-text-3: #656d7a;
+  --dk-primary-bg: #14161a;
+}
+
+[data-theme='light'][data-light='sand'] {
+  --dk-bg: #f3efe7;
+  --dk-panel: #fffdf9;
+  --dk-panel-2: #fffdf9;
+  --dk-hover: #f5f1e9;
+  --dk-selected: #ece6da;
+  --dk-line: #e8e2d6;
+  --dk-line-strong: #d4ccbc;
+  --dk-text: #1b1915;
+  --dk-text-2: #4d483e;
+  --dk-text-3: #736c5f;
+  --dk-primary-bg: #1b1915;
+}
+
+[data-theme='light'][data-light='mint'] {
+  --dk-bg: #edf3ef;
+  --dk-panel: #fcfefc;
+  --dk-panel-2: #fcfefc;
+  --dk-hover: #eef4f0;
+  --dk-selected: #e1ebe4;
+  --dk-line: #dde7e0;
+  --dk-line-strong: #c5d3c9;
+  --dk-text: #131815;
+  --dk-text-2: #414b44;
+  --dk-text-3: #647067;
+  --dk-primary-bg: #131815;
+}
+
+[data-theme='light'][data-light='rose'] {
+  --dk-bg: #f5eeef;
+  --dk-panel: #fffcfc;
+  --dk-panel-2: #fffcfc;
+  --dk-hover: #f6eff0;
+  --dk-selected: #eee2e4;
+  --dk-line: #eadfe1;
+  --dk-line-strong: #d6c7ca;
+  --dk-text: #1a1516;
+  --dk-text-2: #4e4446;
+  --dk-text-3: #746769;
+  --dk-primary-bg: #1a1516;
+}
+
+[data-theme='light'][data-light='lavender'] {
+  --dk-bg: #f0eef6;
+  --dk-panel: #fdfcff;
+  --dk-panel-2: #fdfcff;
+  --dk-hover: #f1eff7;
+  --dk-selected: #e6e2f0;
+  --dk-line: #e2deec;
+  --dk-line-strong: #cbc6da;
+  --dk-text: #16151b;
+  --dk-text-2: #46434f;
+  --dk-text-3: #6a6676;
+  --dk-primary-bg: #16151b;
+}
+
+[data-theme='light'][data-light='stone'] {
+  --dk-bg: #efefef;
+  --dk-panel: #fcfcfc;
+  --dk-panel-2: #fcfcfc;
+  --dk-hover: #f1f1f1;
+  --dk-selected: #e6e6e6;
+  --dk-line: #e2e2e2;
+  --dk-line-strong: #cdcdcd;
+  --dk-text: #151515;
+  --dk-text-2: #474747;
+  --dk-text-3: #6b6b6b;
+  --dk-primary-bg: #151515;
+}
+
+[data-theme='light'][data-light='sky'] {
+  --dk-bg: #ebf2f8;
+  --dk-panel: #fbfdff;
+  --dk-panel-2: #fbfdff;
+  --dk-hover: #edf3f9;
+  --dk-selected: #dfe9f3;
+  --dk-line: #dbe5ef;
+  --dk-line-strong: #c2d0de;
+  --dk-text: #121820;
+  --dk-text-2: #3f4a57;
+  --dk-text-3: #62707f;
+  --dk-primary-bg: #121820;
+}
+
+[data-theme='light'][data-light='peach'] {
+  --dk-bg: #f8efe9;
+  --dk-panel: #fffcfa;
+  --dk-panel-2: #fffcfa;
+  --dk-hover: #f9f0ea;
+  --dk-selected: #f1e4da;
+  --dk-line: #eddfd4;
+  --dk-line-strong: #dbc9bb;
+  --dk-text: #1c1612;
+  --dk-text-2: #51453c;
+  --dk-text-3: #77685d;
+  --dk-primary-bg: #1c1612;
+}
+
+[data-theme='light'][data-light='butter'] {
+  --dk-bg: #f6f2e0;
+  --dk-panel: #fffef6;
+  --dk-panel-2: #fffef6;
+  --dk-hover: #f7f3e2;
+  --dk-selected: #eee8d0;
+  --dk-line: #eae4cb;
+  --dk-line-strong: #d6ceae;
+  --dk-text: #1a1810;
+  --dk-text-2: #4c4838;
+  --dk-text-3: #716b56;
+  --dk-primary-bg: #1a1810;
+}
+
+/* Stronger secondary text and lines. Comes after the styles so it applies to all of them. */
+[data-theme='dark'][data-contrast='high'] {
+  --dk-text: #ffffff;
+  --dk-text-2: #dadade;
+  --dk-text-3: #b4b4bb;
+  --dk-line: #3a3a41;
+  --dk-line-strong: #55555e;
+}
+
+[data-theme='light'][data-contrast='high'] {
+  --dk-text: #000000;
+  --dk-text-2: #26262a;
+  --dk-text-3: #45454c;
+  --dk-line: #c2c2bc;
+  --dk-line-strong: #9a9a93;
+}
+
+[data-font='system'] {
+  --dk-font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Devanagari Variable', 'Noto Sans Gurmukhi Variable', sans-serif;
+}

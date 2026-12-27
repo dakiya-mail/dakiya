@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+case "$1" in
+  remove)
+    if [ -d /run/systemd/system ]; then
+      systemctl disable --quiet dakiya.service dakiya-backup.timer dakiya-backup-asked.path || true
+      systemctl daemon-reload || true
+    fi
+    ;;
+  purge)
+    # The settings and files waiting to be imported go. The database and the backups stay: they hold people's
+    # mail settings, and dropping them is left to a person (dropdb dakiya; rm -r /var/backups/dakiya).
+    rm -rf /etc/dakiya /var/lib/dakiya
+    if getent passwd dakiya > /dev/null; then deluser --quiet --system dakiya || true; fi
+    echo "dakiya: the PostgreSQL database dakiya and /var/backups/dakiya were kept."
+    ;;
+esac
+exit 0

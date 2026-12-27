@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up Dakiya if the time set for it has come
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/dakiya/packaging/backup/dakiya-backup.sh --due
+Nice=10
+IOSchedulingClass=idle
+# Asked every quarter of an hour, and nearly always too early: only what is worth reading is logged.
+SyslogLevel=notice
+LogLevelMax=notice

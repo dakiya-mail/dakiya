@@ -1,0 +1,20 @@
+Package: dakiya
+Version: @VERSION@
+Architecture: amd64
+Maintainer: dakiya-mail <339389412+dakiya-mail@users.noreply.github.com>
+Section: mail
+Priority: optional
+Depends: adduser, ca-certificates, curl, libatomic1, openssl
+Recommends: postgresql-19 | postgresql (>= 14)
+Suggests: nginx
+Installed-Size: @SIZE@
+Homepage: https://github.com/dakiya-mail/dakiya
+Description: web mail for many IMAP and SMTP accounts
+ Dakiya reads and sends mail through any number of IMAP and SMTP accounts,
+ including Gmail, Microsoft and Yahoo, with calendars and contacts (CalDAV
+ and CardDAV), shared mailboxes, full-text search, an Android app and
+ optional AI help. It runs as one service with its own copy of Node.js and
+ keeps its data in PostgreSQL.
+ .
+ The database is created on the local PostgreSQL unless the package is
+ installed with DAKIYA_SKIP_DATABASE=1 (install.sh --skip-database).

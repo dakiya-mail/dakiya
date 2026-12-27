@@ -1,0 +1,193 @@
+#!/bin/sh
+# Opens Dakiya to the internet at a name of its own: nginx with HTTPS and limits on requests, a firewall, and automatic
+# security updates of the system. Safe to run again, such as after a new version of Dakiya.
+#
+#   dakiya-public mail.example.com                      with a free certificate from Let's Encrypt
+#   dakiya-public --email me@example.com mail.example.com    ... which writes there if the certificate is about to lapse
+#   dakiya-public --cert FILE --key FILE mail.example.com    with a certificate of your own
+#   dakiya-public --no-firewall mail.example.com        leaves the firewall as it is
+#
+# The name must already lead to this machine, with ports 80 and 443 reaching it.
+set -eu
+
+ENV_FILE="${DAKIYA_ENV_FILE:-/etc/dakiya/dakiya.env}"
+TEMPLATE="${DAKIYA_NGINX_TEMPLATE:-/usr/share/dakiya/nginx.conf}"
+ACME=/var/lib/dakiya-acme
+AVAILABLE=/etc/nginx/sites-available
+ENABLED=/etc/nginx/sites-enabled
+
+say() { echo "dakiya: $*"; }
+die() { echo "dakiya-public: $*" >&2; exit 1; }
+
+name=""; email=""; cert=""; key=""; firewall=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --email | --cert | --key)
+      [ $# -ge 2 ] || die "$1 needs a value"
+      case "$1" in --email) email="$2" ;; --cert) cert="$2" ;; --key) key="$2" ;; esac
+      shift ;;
+    --no-firewall) firewall=0 ;;
+    -*) die "unknown option $1" ;;
+    *) [ -z "$name" ] || die "one name only"; name="$1" ;;
+  esac
+  shift
+done
+[ -n "$name" ] || die "say at what name, such as: dakiya-public mail.example.com"
+name="$(printf %s "$name" | tr 'A-Z' 'a-z')"
+# It goes into nginx's settings and Dakiya's, so nothing but a host name is taken.
+printf %s "$name" | grep -Eqx '([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]' || die "\"$name\" is not a host name such as mail.example.com"
+[ "$(printf %s "$name" | wc -l)" = 0 ] || die "one name only"
+{ [ -n "$cert" ] && [ -n "$key" ]; } || { [ -z "$cert" ] && [ -z "$key" ]; } || die "give both --cert and --key"
+[ "$(id -u)" = 0 ] || die "run it as root (sudo dakiya-public $name)"
+[ -f "$ENV_FILE" ] || die "$ENV_FILE is missing: run dakiya-setup first"
+if [ -n "$cert" ]; then
+  cert="$(readlink -f "$cert")"; key="$(readlink -f "$key")"
+  [ -r "$cert" ] && [ -r "$key" ] || die "the certificate or its key cannot be read"
+fi
+
+if [ -z "$cert" ] && ! getent ahosts "$name" > /dev/null; then
+  die "$name does not lead anywhere yet. Add a DNS record pointing it at this machine, then run this again"
+fi
+
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+packages="nginx unattended-upgrades"
+[ -n "$cert" ] || packages="$packages certbot"
+[ "$firewall" = 0 ] || packages="$packages ufw"
+missing=""
+for package in $packages; do dpkg -s "$package" > /dev/null 2>&1 || missing="$missing $package"; done
+if [ -n "$missing" ]; then
+  say "installing$missing"
+  apt-get update -q > /dev/null
+  # shellcheck disable=SC2086
+  apt-get install -y -q $missing > /dev/null
+fi
+
+reload_nginx() {
+  # Only when it fails: newer versions also warn about ways of writing that older ones still need.
+  checked="$(nginx -t -q 2>&1)" || { echo "$checked" >&2; return 1; }
+  if systemctl is-active -q nginx; then systemctl reload nginx; else systemctl enable -q --now nginx; fi
+}
+
+# ---- The site ----
+install -d -m 755 "$ACME"
+# nginx's own welcome page would answer for any name; only that one, unchanged, is taken away.
+if [ "$(readlink -f "$ENABLED/default" 2> /dev/null || true)" = "$AVAILABLE/default" ] && grep -q 'Welcome to nginx\|Default server configuration' "$AVAILABLE/default"; then
+  rm -f "$ENABLED/default"
+fi
+
+if [ -z "$cert" ]; then
+  cert="/etc/letsencrypt/live/$name/fullchain.pem"
+  key="/etc/letsencrypt/live/$name/privkey.pem"
+  if [ ! -f "$cert" ]; then
+    # Plain http first, only to show Let's Encrypt that the name is this machine's.
+    cat > "$AVAILABLE/dakiya.conf" <<SITE
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $name;
+    location /.well-known/acme-challenge/ { root $ACME; }
+    location / { return 404; }
+}
+SITE
+    ln -sf "$AVAILABLE/dakiya.conf" "$ENABLED/dakiya.conf"
+    [ "$firewall" = 0 ] || ! ufw status | grep -q '^Status: active' || { ufw allow 80/tcp > /dev/null; ufw allow 443/tcp > /dev/null; }
+    reload_nginx || die "nginx does not accept its settings (above)"
+    say "asking Let's Encrypt for a certificate for $name"
+    if [ -n "$email" ]; then set -- --email "$email"; else set -- --register-unsafely-without-email; fi
+    certbot certonly --non-interactive --agree-tos "$@" --webroot -w "$ACME" -d "$name" --deploy-hook 'systemctl reload nginx' ||
+      die "no certificate was given (above). Check that $name leads to this machine and that port 80 reaches it, then run this again"
+  fi
+fi
+
+site="$(mktemp)"
+trap 'rm -f "$site"' EXIT
+sed -e "s#/etc/letsencrypt/live/mail.example.com/fullchain.pem#$cert#" -e "s#/etc/letsencrypt/live/mail.example.com/privkey.pem#$key#" -e "s#mail\.example\.com#$name#g" "$TEMPLATE" > "$site"
+port="$(sed -n 's/^PORT=//p' "$ENV_FILE" | tail -n 1)"
+[ -z "$port" ] || sed -i "s#server 127.0.0.1:4100;#server 127.0.0.1:$port;#" "$site"
+[ -f "$AVAILABLE/dakiya.conf" ] && cp -p "$AVAILABLE/dakiya.conf" "$AVAILABLE/dakiya.conf.before"
+install -m 644 "$site" "$AVAILABLE/dakiya.conf"
+ln -sf "$AVAILABLE/dakiya.conf" "$ENABLED/dakiya.conf"
+
+# Asked for by another name, or by bare address as most scanners do, nothing is answered. Left out where another site
+# here is already the one that answers.
+if ! grep -rlE 'listen[^;]*default_server' "$ENABLED"/ /etc/nginx/conf.d/ 2> /dev/null | grep -qv '/00-dakiya-others.conf$'; then
+  cat > "$AVAILABLE/00-dakiya-others.conf" <<'SITE'
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    return 444;
+}
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;
+}
+SITE
+  ln -sf "$AVAILABLE/00-dakiya-others.conf" "$ENABLED/00-dakiya-others.conf"
+else
+  rm -f "$ENABLED/00-dakiya-others.conf"
+  say "another site here answers for unknown names, and was left to"
+fi
+reload_nginx || die "nginx does not accept its settings (above); the site as it was is in $AVAILABLE/dakiya.conf.before"
+
+# ---- Dakiya's own settings ----
+# Written beside and moved into place, so the file is never half there: it holds the encryption key.
+setting() {
+  next="$(mktemp "$ENV_FILE.XXXXXX")"
+  grep -vE "^#?$1=" "$ENV_FILE" > "$next" || true
+  echo "$1=$2" >> "$next"
+  chown --reference="$ENV_FILE" "$next"
+  chmod --reference="$ENV_FILE" "$next"
+  mv "$next" "$ENV_FILE"
+}
+setting PUBLIC_URL "https://$name"
+setting COOKIE_SECURE true
+setting TRUST_PROXY 127.0.0.1
+# Reached through nginx only, never by its own port.
+setting HOST 127.0.0.1
+systemctl restart dakiya
+
+# ---- The firewall ----
+if [ "$firewall" = 1 ]; then
+  # SSH first, on every port it listens at and the one this very session came by, so nobody is locked out.
+  ssh_ports="$( (sshd -T 2> /dev/null || /usr/sbin/sshd -T 2> /dev/null) | sed -n 's/^port //p')"
+  came_by="$(printf %s "${SSH_CONNECTION:-}" | cut -d' ' -f4)"
+  for p in ${ssh_ports:-22} $came_by; do ufw allow "$p/tcp" > /dev/null; done
+  ufw allow 80/tcp > /dev/null
+  ufw allow 443/tcp > /dev/null
+  if ! ufw status | grep -q '^Status: active'; then
+    ufw default deny incoming > /dev/null
+    ufw default allow outgoing > /dev/null
+    ufw --force enable > /dev/null
+  fi
+  say "the firewall leaves open SSH ($(echo ${ssh_ports:-22} $came_by | tr ' ' '\n' | sort -un | tr '\n' ' ' | sed 's/ $//')), 80 and 443"
+fi
+
+# ---- The system's security updates, by themselves ----
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'APT'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT
+# PostgreSQL's own package source too, where it is used: its fixes stay within one version (19.1, 19.2).
+if grep -rqs 'apt.postgresql.org' /etc/apt/sources.list /etc/apt/sources.list.d; then
+  echo 'Unattended-Upgrade::Origins-Pattern:: "origin=apt.postgresql.org";' > /etc/apt/apt.conf.d/52dakiya-postgresql
+fi
+systemctl enable -q --now unattended-upgrades 2> /dev/null || true
+
+# ---- Does it answer? ----
+tries=0
+until curl -fsSk --max-time 5 --resolve "$name:443:127.0.0.1" "https://$name/api/health" > /dev/null 2>&1; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 20 ] || die "everything is set, but https://$name does not answer here. See: journalctl -u dakiya -n 50"
+  sleep 1
+done
+say "https://$name is open. Next:"
+say "  1. sign in as admin, choose a password, and turn on two-step sign-in (Settings, Security)"
+say "  2. see that it is required of everyone: Administration, Sign-in"
+say "  3. copy /var/backups/dakiya to another machine regularly; it holds everything, the encryption key too"
+if (sshd -T 2> /dev/null || /usr/sbin/sshd -T 2> /dev/null) | grep -qx 'passwordauthentication yes'; then
+  say "SSH here still takes passwords, which strangers will guess at: use a key, then set PasswordAuthentication no"
+fi

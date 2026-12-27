@@ -1,0 +1,57 @@
+#!/bin/sh
+set -e
+
+running_systemd() { [ -d /run/systemd/system ]; }
+
+if [ "$1" = configure ]; then
+  getent group dakiya > /dev/null || addgroup --system --quiet dakiya
+  getent passwd dakiya > /dev/null || adduser --system --quiet --ingroup dakiya --home /var/lib/dakiya --no-create-home --shell /usr/sbin/nologin --gecos "Dakiya mail" dakiya
+  install -d -m 750 -o dakiya -g dakiya /var/lib/dakiya /var/lib/dakiya/imports /var/lib/dakiya/backup
+
+  # Settings and database. A failure here must not leave the package half installed: it says what is missing.
+  /usr/sbin/dakiya-setup || echo "dakiya: setup did not finish; run sudo dakiya-setup to see why"
+
+  if running_systemd; then
+    systemctl daemon-reload
+    # A new version may change the database as it starts: a backup first, to go back to.
+    if [ -n "$2" ] && grep -q '^DATABASE_URL=' /etc/dakiya/dakiya.env; then
+      /usr/lib/dakiya/backup/dakiya-backup.sh --before-upgrade || echo "dakiya: the backup before upgrading did not work (above)"
+    fi
+    systemctl enable --quiet dakiya.service dakiya-backup.timer dakiya-backup-asked.path
+    systemctl restart dakiya-backup.timer dakiya-backup-asked.path || true
+    if grep -q '^DATABASE_URL=' /etc/dakiya/dakiya.env; then
+      # Starting is not yet running: a new version may first change the database.
+      systemctl reset-failed dakiya.service 2> /dev/null || true
+      systemctl restart dakiya.service || true
+      at="$(sed -n 's/^PORT=//p' /etc/dakiya/dakiya.env | tail -n 1)"
+      tries=0
+      until curl -fs --max-time 5 "http://127.0.0.1:${at:-4100}/api/health" > /dev/null 2>&1; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge 60 ]; then
+          echo "dakiya: IT IS INSTALLED BUT DOES NOT ANSWER. See why: journalctl -u dakiya -n 50"
+          break
+        fi
+        sleep 1
+      done
+    fi
+  fi
+
+  if [ -z "$2" ]; then
+    port="$(sed -n 's/^PORT=//p' /etc/dakiya/dakiya.env | tail -n 1)"
+    first="$(sed -n 's/^INITIAL_ADMIN_PASSWORD=//p' /etc/dakiya/dakiya.env | tail -n 1)"
+    cat <<MESSAGE
+
+Dakiya is installed and listens on 127.0.0.1:${port:-4100}.
+  - Sign in as "admin" with the password ${first:-"password"}; you are asked to replace it at once,
+    and to set up two-step sign-in with an authenticator app.
+    (It is also INITIAL_ADMIN_PASSWORD in /etc/dakiya/dakiya.env.)
+  - Only this machine can reach it so far. To open it at a name of its own, with HTTPS and a firewall:
+    sudo dakiya-public mail.example.com
+  - The database and settings are backed up every night to /var/backups/dakiya.
+    See how they go under Administration, Backups; for a second copy elsewhere: sudo dakiya-backup-copy --help
+
+MESSAGE
+  fi
+fi
+
+exit 0

@@ -1,0 +1,109 @@
+#!/bin/sh
+# Sets Dakiya up after it is installed: its settings file, with a new encryption key, and unless told not to,
+# a PostgreSQL database of its own. Safe to run again: what is already set up is left as it is.
+#
+#   dakiya-setup                    write the settings and create the database
+#   dakiya-setup --skip-database    write the settings only; set DATABASE_URL in /etc/dakiya/dakiya.env yourself
+#
+# The installer runs it. Run it by hand after installing PostgreSQL later, or to see what is missing.
+set -eu
+
+ENV_FILE=/etc/dakiya/dakiya.env
+skip="${DAKIYA_SKIP_DATABASE:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --skip-database) skip=1 ;;
+    -h | --help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "dakiya-setup: unknown option $arg" >&2; exit 2 ;;
+  esac
+done
+[ "$(id -u)" = 0 ] || { echo "dakiya-setup: run it as root (sudo dakiya-setup)" >&2; exit 1; }
+
+say() { echo "dakiya: $*"; }
+random() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
+
+# The settings file holds the key that encrypts stored mail passwords: made once, never replaced.
+install -d -m 750 -o root -g dakiya /etc/dakiya
+if [ ! -f "$ENV_FILE" ]; then
+  umask 027
+  cat > "$ENV_FILE" <<SETTINGS
+# Dakiya's settings. After a change: systemctl restart dakiya
+#
+# Encrypts the mail passwords Dakiya stores. Keep a copy somewhere safe: without it they cannot be read,
+# and a restored database is of no use. The nightly backup in /var/backups/dakiya includes this file.
+DAKIYA_SECRET_KEY=$(random 32)
+
+# The first administrator's password, for signing in as "admin" the first time; it must be replaced at once.
+# Used only while there are no users at all, so it may be deleted once you have signed in.
+INITIAL_ADMIN_PASSWORD=$(random 18 | tr -d '/+=')
+
+# Where Dakiya listens. Put nginx in front of it for HTTPS (example: /usr/share/dakiya/nginx.conf).
+HOST=127.0.0.1
+PORT=4100
+WEB_DIST=/usr/lib/dakiya/web
+IMPORT_DIR=/var/lib/dakiya/imports
+
+# Once it is served over HTTPS, set these three:
+#PUBLIC_URL=https://mail.example.com
+#COOKIE_SECURE=true
+#TRUST_PROXY=127.0.0.1
+SETTINGS
+  chown root:dakiya "$ENV_FILE"
+  chmod 640 "$ENV_FILE"
+  say "wrote $ENV_FILE with a new encryption key"
+  fresh=1
+else
+  fresh=0
+fi
+
+# Settings that came with later versions, added to a settings file written before them. One commented out stays off.
+if ! grep -q '^#\{0,1\}SEARCH_INDEX=' "$ENV_FILE"; then
+  cat >> "$ENV_FILE" <<'SETTINGS'
+
+# The search index: every message, its text included, so a search finds words anywhere in it at once.
+# It is encrypted with a key made from DAKIYA_SECRET_KEY. It may be deleted at any time; it is built again from the database and the mail servers.
+SEARCH_INDEX=/var/lib/dakiya/search/index.db
+SETTINGS
+  say "turned on the search index"
+fi
+if ! grep -q '^#\{0,1\}LINK_FILES_DIR=' "$ENV_FILE"; then
+  cat >> "$ENV_FILE" <<'SETTINGS'
+
+# Files too large to attach, kept here and sent as links that expire. Links also need PUBLIC_URL to be set.
+LINK_FILES_DIR=/var/lib/dakiya/links
+SETTINGS
+  say "set a folder for files sent as links"
+fi
+
+if grep -q '^DATABASE_URL=' "$ENV_FILE"; then
+  exit 0
+fi
+if [ "$skip" = 1 ]; then
+  say "no database was set up, as asked. Add DATABASE_URL=postgres://user:password@host:5432/dakiya to $ENV_FILE, then: systemctl restart dakiya"
+  exit 0
+fi
+if ! command -v psql > /dev/null 2>&1 || ! runuser -u postgres -- psql -XtAc 'SELECT 1' > /dev/null 2>&1; then
+  say "PostgreSQL is not installed or not running yet. Install it (apt install postgresql), then run: sudo dakiya-setup"
+  say "or use a database elsewhere: add DATABASE_URL to $ENV_FILE and run: systemctl restart dakiya"
+  exit 0
+fi
+
+port="$(runuser -u postgres -- psql -XtAc 'SHOW port')"
+password="$(random 24 | tr -d '/+=')"
+existing="$(runuser -u postgres -- psql -XtAc "SELECT 1 FROM pg_database WHERE datname = 'dakiya'")"
+if [ "$existing" = 1 ] && [ "$fresh" = 1 ]; then
+  say "a database named dakiya already exists. If it holds mail settings from an earlier install, put that install's"
+  say "DAKIYA_SECRET_KEY into $ENV_FILE (it is in your backup's dakiya.env), or the stored mail passwords cannot be read."
+fi
+runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -q <<SQL
+DO \$\$ BEGIN
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'dakiya') THEN
+    ALTER ROLE dakiya LOGIN PASSWORD '$password';
+  ELSE
+    CREATE ROLE dakiya LOGIN PASSWORD '$password';
+  END IF;
+END \$\$;
+SQL
+[ "$existing" = 1 ] || runuser -u postgres -- createdb -O dakiya dakiya
+echo "DATABASE_URL=postgres://dakiya:$password@127.0.0.1:$port/dakiya" >> "$ENV_FILE"
+say "created the PostgreSQL database dakiya, reached at 127.0.0.1:$port"

@@ -1,0 +1,46 @@
+Dakiya
+======
+
+Files
+  /etc/dakiya/dakiya.env        settings, including DAKIYA_SECRET_KEY (keep a copy: it decrypts stored mail passwords)
+  /usr/lib/dakiya               the server, the web app and its own Node.js
+  /var/lib/dakiya               working files (mail files being imported, the search index)
+  /var/backups/dakiya           nightly backups of the database and settings
+
+Commands
+  systemctl status dakiya       is it running
+  journalctl -u dakiya          its log
+  sudo dakiya-public NAME       open it to the internet, safely
+  sudo dakiya-restore FOLDER    put a backup back, here or on a new machine
+  sudo dakiya-backup-copy       a second copy of the backups on another machine or in S3 storage (--help)
+  sudo dakiya-setup             finish setting up, such as after installing PostgreSQL later
+
+First sign-in
+  User "admin", with the password shown when the package was installed (INITIAL_ADMIN_PASSWORD in
+  /etc/dakiya/dakiya.env); you are asked to replace it at once. Installed without that setting, it is "password".
+
+Opening it to the internet
+  Point the name (mail.example.com) at this machine, then run: sudo dakiya-public mail.example.com
+  It sets up nginx with a Let's Encrypt certificate and limits on requests, a firewall that leaves open only SSH, 80 and
+  443, automatic security updates of the system, and Dakiya's own settings for https. Safe to run again.
+  sudo dakiya-public --help says how to use a certificate of your own, or leave the firewall alone.
+  Two-step sign-in is required of everyone from the start: Administration, Sign-in. Updates of Dakiya itself
+  are not automatic: install the newer .deb. A backup is made before each.
+  /usr/share/dakiya/nginx.conf is the nginx site it uses, for setting it up by hand.
+
+PostgreSQL
+  install.sh installs PostgreSQL 19 from apt.postgresql.org, or uses the one already here. --system-postgresql takes the
+  system's own instead.
+
+Database elsewhere
+  Install with: sudo ./install.sh --skip-database dakiya_<version>_amd64.deb
+  Then add DATABASE_URL=postgres://user:password@host:5432/dakiya to /etc/dakiya/dakiya.env and restart.
+
+Backups
+  Every night at 03:15 UTC, kept 14 days: both are set under Administration, Backups, which also shows how they went.
+  sudo systemctl start dakiya-backup makes one now.
+
+Restoring a backup
+  sudo dakiya-restore /var/backups/dakiya      (or the folder a copy of it is in)
+  Moving to a new machine is the same: install Dakiya there, copy the backup folder over, and run it. The new machine
+  needs the same PostgreSQL version or a later one. Files sent as links are not in a backup: copy /var/lib/dakiya/links.
